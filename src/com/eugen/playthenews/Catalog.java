@@ -153,7 +153,8 @@ final class Catalog {
             @Override
             public void onError(String pid) {
                 Log.w(TAG, "could not load news categories");
-                cb.onLoaded(new Catalog(Collections.<Category>emptyList(), Collections.<Item>emptyList()));
+                browser.unsubscribe(pid);
+                cb.onLoaded(null);
             }
         });
     }

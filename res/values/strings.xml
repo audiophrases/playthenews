@@ -93,4 +93,12 @@
   <string name="length_hint_only_shorter">" Only bulletins shorter than %1$d min play."</string>
   <string name="length_hint_skip_shorter">" Bulletins shorter than %1$d min are skipped."</string>
   <string name="length_filter_empty">"No bulletin in your list matches the length filter."</string>
+  <string name="refresh_sources">"Refresh sources"</string>
+  <string name="pull_refresh">"Pull down to refresh"</string>
+  <string name="release_refresh">"Release to refresh"</string>
+  <string name="refreshing_sources">"Refreshing sources…"</string>
+  <string name="sources_refreshed">"Sources refreshed"</string>
+  <string name="sources_refresh_partial">"Some sources could not be refreshed"</string>
+  <string name="sources_refresh_failed">"Could not refresh sources"</string>
+  <string name="no_sources_refresh">"No sources to refresh"</string>
 </resources>

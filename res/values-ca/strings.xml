@@ -93,4 +93,12 @@
   <string name="length_hint_only_shorter">" Només sonen els butlletins de menys de %1$d min."</string>
   <string name="length_hint_skip_shorter">" S’ometen els butlletins de menys de %1$d min."</string>
   <string name="length_filter_empty">"Cap butlletí de la teva llista no compleix el filtre de durada."</string>
+  <string name="refresh_sources">"Actualitza les fonts"</string>
+  <string name="pull_refresh">"Llisca cap avall per actualitzar"</string>
+  <string name="release_refresh">"Deixa anar per actualitzar"</string>
+  <string name="refreshing_sources">"S’estan actualitzant les fonts…"</string>
+  <string name="sources_refreshed">"Fonts actualitzades"</string>
+  <string name="sources_refresh_partial">"No s’han pogut actualitzar totes les fonts"</string>
+  <string name="sources_refresh_failed">"No s’han pogut actualitzar les fonts"</string>
+  <string name="no_sources_refresh">"No hi ha fonts per actualitzar"</string>
 </resources>

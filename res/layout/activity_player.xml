@@ -177,7 +177,9 @@
             android:text="@string/edit_list" />
     </LinearLayout>
 
-    <ListView
+    <TextView android:id="@+id/refresh_status" style="@style/RefreshStatus" />
+
+    <com.eugen.playthenews.RefreshListView
         android:id="@+id/queue"
         android:layout_width="match_parent"
         android:layout_height="0dp"
