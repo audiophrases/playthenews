@@ -56,12 +56,11 @@ public class EditListActivity extends AppActivity {
     private final List<Source> entries = new ArrayList<>();
     /** What the screen shows, in play order: entries itself, or entries sorted newest first. */
     private List<Source> rows = entries;
-    /** Latest episode per source id, for sorting and showing ages in newest-first mode. */
+    /** Latest episode per source id, for sorting and filtering. */
     private Map<String, Resolver.Episode> latest = new HashMap<>();
     private boolean newestFirst;
     /** As {@link Lineup#lengthFilter}. */
     private int lengthFilter;
-    private boolean checking;
     private int latestRequest;
     private int searchRequest;
     /** Feed checks and podcast searches. */
@@ -88,7 +87,6 @@ public class EditListActivity extends AppActivity {
             bound.refreshSources(new ArrayList<>(entries), message -> {
                 if (service == bound) {
                     ++latestRequest;
-                    checking = false;
                     latest = bound.cachedEpisodes();
                     refreshRows();
                 }
@@ -152,9 +150,15 @@ public class EditListActivity extends AppActivity {
         }
     };
 
-    private final PlayerService.Listener catalogListener = () -> {
-        seedIfNeeded();
-        adapter.notifyDataSetChanged(); // Google flags can depend on the catalog
+    private final PlayerService.Listener catalogListener = new PlayerService.Listener() {
+        @Override public void onCatalogChanged() {
+            seedIfNeeded();
+            adapter.notifyDataSetChanged(); // Google flags can depend on the catalog
+        }
+        @Override public void onEpisodeDetailsChanged() {
+            latest = service.cachedEpisodes();
+            refreshRows();
+        }
     };
 
     /** Before the first edit there is no saved list yet: start from Google's default. */
@@ -294,55 +298,29 @@ public class EditListActivity extends AppActivity {
         adapter.notifyDataSetChanged();
     }
 
-    /**
-     * Newest first and the length filter need every source's latest bulletin; the service
-     * resolves (and caches) them.
-     */
     private void refreshLatest() {
-        if (service == null || (!newestFirst && lengthFilter == 0) || entries.isEmpty()) return;
+        if (service == null || entries.isEmpty()) return;
         final int request = ++latestRequest;
-        checking = true;
+        PlayerService bound = service;
+        latest = bound.cachedEpisodes();
         refreshRows();
-        service.fetchLatest(new ArrayList<>(entries), found -> {
-            if (request != latestRequest) return;
-            latest = found;
-            checking = false;
+        bound.fetchLatest(new ArrayList<>(entries), found -> {
+            if (service != bound || request != latestRequest) return;
+            latest = bound.cachedEpisodes();
             refreshRows();
-            // The playing queue sorted with what was known then; bring it in line with the screen.
-            if (service != null) service.onLineupEdited();
+            if (newestFirst || lengthFilter != 0) bound.onLineupEdited();
         });
     }
 
     private String subtitle(Source s) {
-        if (!newestFirst && lengthFilter == 0) return s.label();
-        Resolver.Episode e = latest.get(s.id());
-        if (e == null) return checking ? s.label() + getString(R.string.checking_suffix) : s.label();
-        String out = s.label();
-        if (newestFirst && e.publishedAt > 0) out += "  ·  " + age(e.publishedAt);
-        if (lengthFilter != 0 && e.durationMs > 0) out += "  ·  " + length(e.durationMs);
-        return out;
-    }
-
-    /** "4:05". */
-    private static String length(long ms) {
-        long s = ms / 1000;
-        return String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60);
+        Resolver.Episode e = service == null ? latest.get(s.id()) : service.episodeForDisplay(s.id(), false);
+        return s.label() + " · " + bulletinTimes(e);
     }
 
     /** Whether the length filter keeps this source's latest bulletin (true while unknown). */
     private boolean kept(Source s) {
         Resolver.Episode e = latest.get(s.id());
         return e == null || Lineup.passes(lengthFilter, e.durationMs);
-    }
-
-    /** getString(R.string.just_now), "25 min ago", "3 h ago", "2 days ago". */
-    private String age(long time) {
-        long min = (System.currentTimeMillis() - time) / 60000;
-        if (min < 1) return getString(R.string.just_now);
-        if (min < 60) return min + getString(R.string.minutes_ago);
-        if (min < 24 * 60) return (min / 60) + getString(R.string.hours_ago);
-        long days = min / (24 * 60);
-        return days == 1 ? getString(R.string.one_day_ago) : days + getString(R.string.days_ago);
     }
 
     private void resetToDefault() {

@@ -29,6 +29,7 @@ import android.text.Spanned;
 import android.text.style.DynamicDrawableSpan;
 import android.text.style.ImageSpan;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
@@ -208,7 +209,10 @@ public class PlayNewsActivity extends AppActivity {
         service = null;
     }
 
-    private final PlayerService.Listener catalogListener = this::buildCategoryButtons;
+    private final PlayerService.Listener catalogListener = new PlayerService.Listener() {
+        @Override public void onCatalogChanged() { buildCategoryButtons(); }
+        @Override public void onEpisodeDetailsChanged() { queueAdapter.notifyDataSetChanged(); }
+    };
 
     /** One tap = news: resume what played last, or My list, unless something is loaded. */
     private void maybeAutoStart() {
@@ -419,31 +423,40 @@ public class PlayNewsActivity extends AppActivity {
 
         @Override
         public View getView(int i, View convert, ViewGroup parent) {
-            TextView tv = (TextView) convert;
-            if (tv == null) {
-                tv = new TextView(PlayNewsActivity.this);
-                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-                tv.setPadding(dp(4), dp(12), dp(4), dp(12));
-                tv.setMaxLines(2);
-                tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                tv.setCompoundDrawablePadding(dp(10));
-            }
+            QueueRow row = convert == null ? new QueueRow() : (QueueRow) convert;
             MediaSession.QueueItem item = queue.get(i);
             MediaDescription d = item.getDescription();
             Bundle extras = d.getExtras();
-            tv.setCompoundDrawablesRelative(
+            row.name.setCompoundDrawablesRelative(
                     flag(extras != null ? extras.getString(PlayerService.EXTRA_COUNTRY) : null, true),
                     null, null, null);
             CharSequence t = d.getTitle();
-            long posted = service == null ? 0 : service.publishedAt(d.getMediaId());
-            CharSequence sub = posted > 0 ? age(posted) : getString(R.string.publication_unknown);
-            String text = (i + 1) + ".  " + (t != null ? t : getString(R.string.item) + (i + 1));
-            if (sub != null && sub.length() > 0) text += "  ·  " + sub;
-            tv.setText(text);
+            row.name.setText((i + 1) + ".  " + (t != null ? t : getString(R.string.item) + (i + 1)));
             boolean active = item.getQueueId() == activeQueueId();
-            tv.setTextColor(active ? color(R.color.accent) : color(R.color.primary));
-            tv.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
-            return tv;
+            row.times.setText(bulletinTimes(service == null ? null : service.episodeForDisplay(d.getMediaId(), active)));
+            row.times.setTextColor(color(active ? R.color.accent : R.color.secondary));
+            row.name.setTextColor(color(active ? R.color.accent : R.color.primary));
+            row.name.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+            return row;
+        }
+    }
+
+    private class QueueRow extends LinearLayout {
+        final TextView name = new TextView(PlayNewsActivity.this);
+        final TextView times = new TextView(PlayNewsActivity.this);
+
+        QueueRow() {
+            super(PlayNewsActivity.this);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setPadding(dp(4), dp(12), dp(4), dp(12));
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            name.setMaxLines(2);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name.setCompoundDrawablePadding(dp(10));
+            addView(name, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+            times.setPaddingRelative(dp(8), 0, 0, 0);
+            times.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            addView(times, LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         }
     }
 
@@ -492,15 +505,6 @@ public class PlayNewsActivity extends AppActivity {
         timer.setContentDescription(getString(R.string.sleep_timer_title));
     }
 
-    private String age(long time) {
-        long min = Math.max(0, (System.currentTimeMillis() - time) / 60000);
-        if (min < 1) return getString(R.string.just_now);
-        if (min < 60) return min + getString(R.string.minutes_ago);
-        if (min < 1440) return (min / 60) + getString(R.string.hours_ago);
-        long days = min / 1440;
-        return days == 1 ? getString(R.string.one_day_ago) : days + getString(R.string.days_ago);
-    }
-
     private void setStatus(CharSequence s) {
         status.setText(s);
         status.setVisibility(s != null && s.length() > 0 ? View.VISIBLE : View.GONE);
@@ -530,9 +534,4 @@ public class PlayNewsActivity extends AppActivity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
-    private static String formatTime(long ms) {
-        long total = ms / 1000;
-        long h = total / 3600, m = (total % 3600) / 60, s = total % 60;
-        return h > 0 ? String.format("%d:%02d:%02d", h, m, s) : String.format("%d:%02d", m, s);
-    }
 }

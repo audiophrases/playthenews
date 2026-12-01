@@ -1,5 +1,6 @@
 package com.eugen.playthenews;
 
+import android.media.MediaMetadataRetriever;
 import android.util.Xml;
 
 import org.json.JSONArray;
@@ -13,6 +14,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.TimeZone;
 
@@ -46,6 +48,14 @@ final class Resolver {
             this.artUrl = artUrl;
             this.durationMs = durationMs;
             this.publishedAt = publishedAt;
+        }
+
+        Episode withDuration(long ms) {
+            return new Episode(title, audioUrl, artUrl, ms, publishedAt);
+        }
+
+        boolean sameRecording(Episode other) {
+            return other != null && publishedAt == other.publishedAt && audioUrl.equals(other.audioUrl);
         }
     }
 
@@ -132,6 +142,9 @@ final class Resolver {
                         date = p.nextText().trim();
                     } else if (inItem && audio == null && isAudioEnclosure(p, tag)) {
                         audio = p.getAttributeValue(null, "link".equals(tag) ? "href" : "url");
+                        if (duration == null && "media:content".equals(tag)) {
+                            duration = p.getAttributeValue(null, "duration");
+                        }
                     }
                 } else if (ev == XmlPullParser.END_TAG && inItem
                         && ("item".equals(p.getName()) || "entry".equals(p.getName()))) {
@@ -199,6 +212,20 @@ final class Resolver {
     }
 
     // ---- HTTP -----------------------------------------------------------------------------
+
+    /** Reads the media's own runtime when the feed or catalog omits it. */
+    static long audioDuration(String url) {
+        MediaMetadataRetriever reader = new MediaMetadataRetriever();
+        try {
+            reader.setDataSource(url, Collections.singletonMap("User-Agent", USER_AGENT));
+            String value = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            return value == null ? 0 : Long.parseLong(value);
+        } catch (RuntimeException e) {
+            return 0;
+        } finally {
+            try { reader.release(); } catch (Exception ignored) { }
+        }
+    }
 
     static byte[] fetch(String url) throws IOException {
         HttpURLConnection c = open(url);

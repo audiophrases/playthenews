@@ -40,6 +40,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -91,9 +92,10 @@ public class PlayerService extends Service {
             | PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM | PlaybackState.ACTION_SEEK_TO
             | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND;
 
-    /** Notified on the main thread when the Google catalog (categories) changes. */
+    /** List updates are delivered on the main thread. */
     interface Listener {
         void onCatalogChanged();
+        void onEpisodeDetailsChanged();
     }
 
     /** Gets each source's latest episode, by source id, on the main thread. */
@@ -131,14 +133,28 @@ public class PlayerService extends Service {
         return Math.max(0, remaining);
     }
 
-    long publishedAt(String id) {
+    /** Visible rows can request a missing runtime without delaying playback or feed lookups. */
+    Resolver.Episode episodeForDisplay(String id, boolean active) {
+        if (active && episode != null && index >= 0 && index < queue.size()
+                && queue.get(index).id().equals(id)) return episode;
+        Resolver.Episode cached;
         synchronized (episodeCache) {
-            Resolver.Episode ep = episodeCache.get(id);
-            return ep == null ? 0 : ep.publishedAt;
+            cached = episodeCache.get(id);
         }
+        if (cached != null && cached.durationMs <= 0 && durationRequests.add(cached)) {
+            durationReader.execute(() -> {
+                long ms = Resolver.audioDuration(cached.audioUrl);
+                if (ms > 0) handler.post(() -> {
+                    if (!durationReader.isShutdown()) cacheDuration(id, cached, ms);
+                });
+            });
+        }
+        return cached;
     }
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService durationReader = Executors.newFixedThreadPool(2);
+    private final Set<Resolver.Episode> durationRequests = Collections.newSetFromMap(new WeakHashMap<>());
     /** Resolves many sources at once, for sorting by date. */
     private final ExecutorService fetchers = Executors.newFixedThreadPool(LATEST_THREADS);
     private final List<Listener> listeners = new ArrayList<>();
@@ -155,8 +171,9 @@ public class PlayerService extends Service {
 
     private final Map<String, Resolver.Episode> episodeCache = new HashMap<>();
     private final Map<String, Long> episodeCacheTime = new HashMap<>();
-    /** Lengths the player measured, by audio URL, for episodes whose source doesn't give one. */
-    private final Map<String, Long> measuredLength = new HashMap<>();
+    /** Last measured bulletin per source, including its date for feeds that reuse audio URLs. */
+    private final Map<String, Resolver.Episode> measuredBySource = new HashMap<>();
+    private boolean detailsUpdatePending;
 
     private List<Source> queue = new ArrayList<>();
     private String queueTitle = MY_LIST;
@@ -235,6 +252,7 @@ public class PlayerService extends Service {
         if (browser != null && browser.isConnected()) browser.disconnect();
         worker.shutdownNow();
         fetchers.shutdownNow();
+        durationReader.shutdownNow();
         super.onDestroy();
     }
 
@@ -560,8 +578,7 @@ public class PlayerService extends Service {
             prepared = true;
             consecutiveFailures = 0;
             if (episode.durationMs <= 0 && mp.getDuration() > 0) {
-                // The feed didn't say how long it is; remember it for the length filter.
-                learnDuration(src, mp.getDuration());
+                episode = cacheDuration(src.id(), episode, mp.getDuration());
                 if (filteredOut(mp.getDuration())) {
                     dropCurrent();
                     return;
@@ -621,13 +638,28 @@ public class PlayerService extends Service {
         if (index < queue.size()) playIndex(index); else finishQueue();
     }
 
-    private void learnDuration(Source src, long durationMs) {
-        Resolver.Episode e = episode;
-        episode = new Resolver.Episode(e.title, e.audioUrl, e.artUrl, durationMs, e.publishedAt);
+    private Resolver.Episode cacheDuration(String id, Resolver.Episode e, long durationMs) {
+        Resolver.Episode measured = e.withDuration(durationMs);
         synchronized (episodeCache) {
-            measuredLength.put(e.audioUrl, durationMs);
-            if (episodeCache.get(src.id()) == e) episodeCache.put(src.id(), episode);
+            Resolver.Episode latest = episodeCache.get(id);
+            if (latest == null || e.sameRecording(latest)) {
+                measuredBySource.put(id, measured);
+                if (latest != null && latest.durationMs <= 0) {
+                    episodeCache.put(id, latest == e ? measured : latest.withDuration(durationMs));
+                }
+            }
         }
+        scheduleDetailsUpdate();
+        return measured;
+    }
+
+    private void scheduleDetailsUpdate() {
+        if (detailsUpdatePending || fetchers.isShutdown()) return;
+        detailsUpdatePending = true;
+        handler.postDelayed(() -> {
+            detailsUpdatePending = false;
+            for (Listener listener : new ArrayList<>(listeners)) listener.onEpisodeDetailsChanged();
+        }, 120);
     }
 
     private void onItemFailed(Source src, Exception e) {
@@ -835,13 +867,14 @@ public class PlayerService extends Service {
             if (newer != null && newer > startedAt && episodeCache.containsKey(src.id())) {
                 return episodeCache.get(src.id());
             }
-            Long measured = ep.durationMs > 0 ? null : measuredLength.get(ep.audioUrl);
-            if (measured != null) {
-                ep = new Resolver.Episode(ep.title, ep.audioUrl, ep.artUrl, measured, ep.publishedAt);
+            Resolver.Episode measured = measuredBySource.get(src.id());
+            if (ep.durationMs <= 0 && ep.sameRecording(measured)) {
+                ep = ep.withDuration(measured.durationMs);
             }
             episodeCache.put(src.id(), ep);
             episodeCacheTime.put(src.id(), startedAt);
         }
+        handler.post(this::scheduleDetailsUpdate);
         return ep;
     }
 
