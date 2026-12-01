@@ -434,6 +434,7 @@ public class PlayNewsActivity extends AppActivity {
             row.name.setText((i + 1) + ".  " + (t != null ? t : getString(R.string.item) + (i + 1)));
             boolean active = item.getQueueId() == activeQueueId();
             row.times.setText(bulletinTimes(service == null ? null : service.episodeForDisplay(d.getMediaId(), active)));
+            row.times.setVisibility(row.times.length() == 0 ? View.GONE : View.VISIBLE);
             row.times.setTextColor(color(active ? R.color.accent : R.color.secondary));
             row.name.setTextColor(color(active ? R.color.accent : R.color.primary));
             row.name.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);

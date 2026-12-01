@@ -27,16 +27,25 @@ public abstract class AppActivity extends Activity {
     protected int color(int res) { return getResources().getColor(res); }
 
     protected String bulletinTimes(Resolver.Episode episode) {
-        String runtime = episode != null && episode.durationMs > 0 ? formatTime(episode.durationMs) : "--:--";
-        return episode != null && episode.publishedAt > 0 ? age(episode.publishedAt) + " · " + runtime : runtime;
+        if (episode == null) return "";
+        String since = episode.publishedAt > 0 ? age(episode.publishedAt, true) : "";
+        if (episode.durationMs <= 0) return since;
+        String runtime = formatTime(episode.durationMs);
+        return since.isEmpty() ? runtime : since + " · " + runtime;
     }
 
     protected String age(long time) {
+        return age(time, false);
+    }
+
+    private String age(long time, boolean compact) {
         long minutes = (System.currentTimeMillis() - time) / 60000;
         if (minutes < 1) return getString(R.string.just_now);
-        if (minutes < 60) return getString(R.string.minutes_ago, minutes);
-        if (minutes < 1440) return getString(R.string.hours_ago, minutes / 60);
-        return getString(R.string.days_ago, minutes / 1440);
+        if (minutes < 60) return compact ? minutes + "m" : getString(R.string.minutes_ago, minutes);
+        long hours = minutes / 60;
+        if (hours < 24) return compact ? hours + "h" : getString(R.string.hours_ago, hours);
+        long days = hours / 24;
+        return compact ? days + "d" : getString(R.string.days_ago, days);
     }
 
     protected static String formatTime(long ms) {

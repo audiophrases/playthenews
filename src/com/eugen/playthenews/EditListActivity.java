@@ -314,7 +314,8 @@ public class EditListActivity extends AppActivity {
 
     private String subtitle(Source s) {
         Resolver.Episode e = service == null ? latest.get(s.id()) : service.episodeForDisplay(s.id(), false);
-        return s.label() + " · " + bulletinTimes(e);
+        String times = bulletinTimes(e);
+        return times.isEmpty() ? s.label() : s.label() + " · " + times;
     }
 
     /** Whether the length filter keeps this source's latest bulletin (true while unknown). */
